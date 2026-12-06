@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>免费福利卡片雷达</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0;
+    font-family: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    background: #f4f5f7; color: #1f2430; line-height: 1.65;
+  }
+  header { background: #171a21; color: #fff; padding: 28px 20px 22px; }
+  header h1 { margin: 0 0 6px; font-size: 24px; }
+  header p { margin: 4px 0; color: #c9cedb; font-size: 14px; }
+  header a { color: #8ab4ff; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
+  .meta { font-size: 13px; color: #5b6472; margin: 0 0 16px; }
+  .card {
+    background: #fff; border: 1px solid #e3e6ec; border-radius: 12px;
+    padding: 20px 22px; margin: 0 0 20px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 19px; line-height: 1.4; }
+  .badges { margin: 8px 0 14px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .badge {
+    display: inline-block; font-size: 12px; line-height: 1.6;
+    padding: 2px 9px; border-radius: 999px;
+    background: #eef2ff; color: #2f4bd7; border: 1px solid #d5defc;
+  }
+  .badge.warn { background: #fff7e6; color: #8a5a00; border-color: #f3ddab; }
+  .badge.ok { background: #e8f7ee; color: #177245; border-color: #bfe6cf; }
+  dl { margin: 0; }
+  .field { display: grid; grid-template-columns: 96px 1fr; gap: 10px; padding: 10px 0; border-top: 1px solid #eef0f4; }
+  .field:first-child { border-top: 0; }
+  .field dt { font-size: 13px; color: #5b6472; font-weight: 600; padding-top: 2px; }
+  .field dd { margin: 0; font-size: 14.5px; word-break: break-word; white-space: pre-wrap; }
+  .field.pending dd { background: #fff7e6; border-radius: 6px; padding: 6px 8px; margin: -6px -8px; }
+  .field.pending dt::after { content: " 待确认"; color: #8a5a00; font-size: 12px; }
+  .models { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
+  .models code {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 12.5px; background: #f0f1f4; padding: 1px 5px; border-radius: 4px;
+  }
+  a { color: #2f4bd7; overflow-wrap: anywhere; }
+  footer { font-size: 12.5px; color: #7a828f; text-align: center; padding: 0 16px 32px; }
+  #status { color: #5b6472; font-size: 14px; padding: 24px 0; }
+  @media (max-width: 560px) {
+    .field { grid-template-columns: 1fr; gap: 2px; }
+    .field dt { padding-top: 0; }
+    header h1 { font-size: 20px; }
+    .card h2 { font-size: 17px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>免费福利卡片雷达</h1>
+  <p>每天复查核实的免费福利：AI 助手升级与免费模型额度。核实不了的项标“待确认”，不猜。</p>
+  <p>在线版：<a href="https://muse.ai/s/mian-fei-e-du-lei-da-gong-kai-ban-lxc742xcj1x0rxr/OCy5RH1rivBeAcsfAmPC_c5w5sFFltRdSFoPVhuQv7Y">muse.ai 公开页</a></p>
+</header>
+<main>
+  <p class="meta" id="meta"></p>
+  <div id="status">正在读取 cards.json …</div>
+  <div id="cards"></div>
+</main>
+<footer>优惠随时会变，以官方页面为准。本页仅供参考，不提供账号、密钥、邀请码或代领服务。</footer>
+<script>
+(function () {
+  var FIELD_ORDER = ["名称","类别","内容","实际价值","适用地区","起止时间","领取步骤","官方链接","来源","最后验证时间","风险提示","类型"];
+  var statusEl = document.getElementById("status");
+  var metaEl = document.getElementById("meta");
+  var cardsEl = document.getElementById("cards");
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function linkify(text) {
+    var escaped = escapeHtml(text);
+    return escaped.replace(/https?:\/\/[^\s<>"')\]]+/g, function (url) {
+      var clean = url.replace(/[.,;，。；、）】]+$/, "");
+      var tail = url.slice(clean.length);
+      return '<a href="' + clean + '" target="_blank" rel="noopener noreferrer">' + clean + "</a>" + escapeHtml(tail);
+    });
+  }
+  function render(data) {
+    statusEl.style.display = "none";
+    metaEl.textContent = "最后验证：" + data.last_verified + " ｜ 卡片 " + data.cards.length + " 张 ｜ 待确认 " + data.pending_confirmation_total + " 项 ｜ 7 天内到期 " + data.expiring_within_7_days + " 张";
+    data.cards.forEach(function (card) {
+      var pendingCount = 0;
+      FIELD_ORDER.forEach(function (k) { if ((card[k] || "").indexOf("待确认") !== -1) pendingCount++; });
+      var article = document.createElement("article");
+      article.className = "card";
+      var h = document.createElement("h2");
+      h.textContent = card["名称"];
+      article.appendChild(h);
+      var badges = document.createElement("div");
+      badges.className = "badges";
+      var typeBadge = document.createElement("span");
+      typeBadge.className = "badge ok";
+      typeBadge.textContent = card["类型"];
+      badges.appendChild(typeBadge);
+      var pendingBadge = document.createElement("span");
+      pendingBadge.className = "badge warn";
+      pendingBadge.textContent = pendingCount > 0 ? "含待确认 " + pendingCount + " 项" : "无待确认";
+      badges.appendChild(pendingBadge);
+      article.appendChild(badges);
+      var dl = document.createElement("dl");
+      FIELD_ORDER.forEach(function (key) {
+        if (key === "名称") return;
+        var value = card[key];
+        if (value === undefined || value === null || value === "") return;
+        var wrap = document.createElement("div");
+        wrap.className = "field" + (String(value).indexOf("待确认") !== -1 ? " pending" : "");
+        var dt = document.createElement("dt");
+        dt.textContent = key;
+        var dd = document.createElement("dd");
+        dd.innerHTML = linkify(String(value));
+        wrap.appendChild(dt);
+        wrap.appendChild(dd);
+        dl.appendChild(wrap);
+      });
+      article.appendChild(dl);
+      if (card["免费模型名单_2026_12_06核实"]) {
+        var extra = card["免费模型名单_2026_12_06核实"];
+        var h3 = document.createElement("h3");
+        h3.textContent = "免费模型名单（2026-12-06 OpenRouter API 核实）";
+        h3.style.cssText = "font-size:14px;margin:16px 0 4px;";
+        article.appendChild(h3);
+        var ul = document.createElement("ul");
+        ul.className = "models";
+        extra["模型"].forEach(function (m) {
+          var li = document.createElement("li");
+          var code = document.createElement("code");
+          code.textContent = m;
+          li.appendChild(code);
+          ul.appendChild(li);
+        });
+        article.appendChild(ul);
+        var note = document.createElement("p");
+        note.style.cssText = "font-size:13px;color:#5b6472;margin:8px 0 0;";
+        note.textContent = "使用量前三：" + extra["使用量前三"].join("、") + "。未恢复：" + extra["未恢复"] + "。" + extra["说明"];
+        article.appendChild(note);
+      }
+      cardsEl.appendChild(article);
+    });
+  }
+  fetch("cards.json")
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(render)
+    .catch(function (err) {
+      statusEl.textContent = "读不到 cards.json（" + err.message + "）。直接双击打开本页时浏览器会拦截本地文件读取，请用静态服务器打开，例如在仓库目录执行 python3 -m http.server 后访问，或部署到 GitHub Pages。";
+    });
+})();
+</script>
+</body>
+</html>
